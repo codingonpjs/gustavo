@@ -1,6 +1,9 @@
 """Terminal-inspired Tkinter entry screen for Gustavo."""
 
 import tkinter as tk
+import json
+import os
+from urllib import error, request
 
 
 BG = "#0b1110"
@@ -76,18 +79,59 @@ class GustavoApp(tk.Tk):
 
         self.status = tk.Label(terminal, text="AUTH PROVIDER NOT CONFIGURED",
                                fg=MUTED, bg=PANEL, font=("TkFixedFont", 9))
-        self.status.pack(anchor="w", pady=(14, 10))
-        tk.Button(terminal, text="[  SIGN IN  ]", command=self.sign_in,
+        self.status.pack(anchor="w", pady=(14, 8))
+        actions = tk.Frame(terminal, bg=PANEL)
+        actions.pack(anchor="w")
+        tk.Button(actions, text="[  SIGN IN  ]", command=self.sign_in,
                   bg=GREEN, fg=BG, activebackground="#b8f5aa", activeforeground=BG,
                   relief="flat", padx=18, pady=9, cursor="hand2",
-                  font=("TkFixedFont", 10, "bold")).pack(anchor="w")
+                  font=("TkFixedFont", 10, "bold")).pack(side="left")
+        tk.Button(actions, text="[ CREATE ACCOUNT ]", command=self.create_account,
+                  bg=PANEL, fg=GREEN, activebackground=BG, activeforeground=TEXT,
+                  relief="flat", padx=14, pady=9, cursor="hand2",
+                  font=("TkFixedFont", 10)).pack(side="left", padx=(8, 0))
 
         tk.Frame(shell, bg=LINE, height=1).pack(fill="x", pady=(0, 12))
         tk.Label(shell, text="LOCAL SHELL  •  THREADS FIRST  •  MORE CHANNELS SOON",
                  fg=MUTED, bg=BG, font=("TkFixedFont", 9)).pack(anchor="w")
 
     def sign_in(self) -> None:
-        self.status.configure(text="LOGIN IS NOT CONNECTED YET — configure a backend auth service", fg="#e8bd76")
+        self._send_auth("/login", "SIGNED IN")
+
+    def create_account(self) -> None:
+        self._send_auth("/register", "ACCOUNT CREATED — YOU CAN SIGN IN")
+
+    def _send_auth(self, path: str, success_message: str) -> None:
+        email = self.email.get().strip()
+        password = self.password.get()
+        if not email or not password:
+            self.status.configure(text="ENTER YOUR EMAIL AND PASSWORD", fg="#e8bd76")
+            return
+
+        api_url = os.environ.get("GUSTAVO_API_URL", "http://127.0.0.1:8000").rstrip("/")
+        payload = json.dumps({"email": email, "password": password}).encode("utf-8")
+        req = request.Request(
+            f"{api_url}{path}",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with request.urlopen(req, timeout=8) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            self.status.configure(text=data.get("message", success_message), fg=GREEN)
+        except error.HTTPError as exc:
+            try:
+                data = json.loads(exc.read().decode("utf-8"))
+                message = data.get("detail", "AUTHENTICATION FAILED")
+            except (ValueError, UnicodeDecodeError):
+                message = "AUTHENTICATION FAILED"
+            self.status.configure(text=str(message).upper(), fg="#e8bd76")
+        except (error.URLError, TimeoutError, OSError):
+            self.status.configure(
+                text="AUTH API UNAVAILABLE — START THE BACKEND AND CHECK DATABASE_URL",
+                fg="#e8bd76",
+            )
 
 
 def run() -> None:
